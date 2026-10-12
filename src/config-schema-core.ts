@@ -38,6 +38,7 @@ const openzaloAcpxSchema = z
   })
   .optional();
 
+// Only applies on OpenClaw hosts older than 2026.8.1, which still fire `subagent_spawning`.
 const openzaloThreadBindingsSchema = z
   .object({
     enabled: z.boolean().optional(),

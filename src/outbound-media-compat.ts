@@ -2,6 +2,7 @@ import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { isMissingOpenClawSdkModule } from "./openclaw-sdk-import.js";
 
 export type LoadedOutboundMediaKind = "image" | "audio" | "video" | "document";
 
@@ -47,17 +48,6 @@ const AUDIO_EXTENSIONS = new Set([
   ".opus",
   ".wav",
 ]);
-
-function isMissingOutboundMediaSdk(error: unknown): boolean {
-  return (
-    typeof error === "object" &&
-    error !== null &&
-    "code" in error &&
-    (error as { code?: string }).code === "ERR_MODULE_NOT_FOUND" &&
-    error instanceof Error &&
-    /openclaw(?:\/plugin-sdk\/outbound-media)?/i.test(error.message)
-  );
-}
 
 function expandHomePath(input: string): string {
   const trimmed = input.trim();
@@ -162,7 +152,7 @@ export async function loadOutboundMediaFromUrlCompat(
       mediaReadFile: options.mediaReadFile,
     });
   } catch (error) {
-    if (!isMissingOutboundMediaSdk(error)) {
+    if (!isMissingOpenClawSdkModule(error)) {
       throw error;
     }
   }

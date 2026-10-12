@@ -1,15 +1,15 @@
+import type { ChannelMessageActionAdapter } from "openclaw/plugin-sdk/channel-contract";
 import type {
   ChannelAccountSnapshot,
-  ChannelMessageActionAdapter,
   ChannelMessageActionName,
   ChannelPlugin,
   OpenClawConfig,
   OpenClawPluginApi,
   PluginRuntime,
   ReplyPayload,
-  RuntimeEnv,
-} from "openclaw/plugin-sdk";
-import type { WizardPrompter } from "openclaw/plugin-sdk";
+  WizardPrompter,
+} from "openclaw/plugin-sdk/core";
+import type { RuntimeEnv } from "openclaw/plugin-sdk/runtime-env";
 
 export type {
   ChannelAccountSnapshot,

@@ -40,6 +40,7 @@ import {
   doesOpenzaloCommandTargetDifferentBot,
   resolveOpenzaloCommandBody,
 } from "./inbound-command.js";
+import { isMissingOpenClawSdkModule } from "./openclaw-sdk-import.js";
 import { getOpenzaloRuntime } from "./runtime.js";
 import { resolveOpenzaloStateDir } from "./state-dir.js";
 import { sendMediaOpenzalo, sendTextOpenzalo, sendTypingOpenzalo, type OpenzaloSendReceipt } from "./send.js";
@@ -188,46 +189,12 @@ let outboundRuntimePromise: Promise<OpenClawOutboundRuntime | null> | undefined;
 let replyPayloadRuntimePromise: Promise<OpenClawReplyPayloadRuntime | null> | undefined;
 let agentMediaRuntimePromise: Promise<OpenClawAgentMediaRuntime | null> | undefined;
 
-function isMissingOpenClawOutboundRuntime(error: unknown): boolean {
-  return (
-    typeof error === "object" &&
-    error !== null &&
-    "code" in error &&
-    (error as { code?: string }).code === "ERR_MODULE_NOT_FOUND" &&
-    error instanceof Error &&
-    /openclaw(?:\/plugin-sdk\/outbound-runtime)?/i.test(error.message)
-  );
-}
-
 function isOpenClawOutboundRuntime(value: unknown): value is OpenClawOutboundRuntime {
   return (
     typeof value === "object" &&
     value !== null &&
     typeof (value as OpenClawOutboundRuntime).createOutboundPayloadPlan === "function" &&
     typeof (value as OpenClawOutboundRuntime).projectOutboundPayloadPlanForDelivery === "function"
-  );
-}
-
-function isMissingOpenClawReplyPayloadRuntime(error: unknown): boolean {
-  return (
-    typeof error === "object" &&
-    error !== null &&
-    "code" in error &&
-    (error as { code?: string }).code === "ERR_MODULE_NOT_FOUND" &&
-    error instanceof Error &&
-    /openclaw(?:\/plugin-sdk\/reply-payload)?/i.test(error.message)
-  );
-}
-
-function isMissingOpenClawAgentMediaRuntime(error: unknown): boolean {
-  return (
-    typeof error === "object" &&
-    error !== null &&
-    error instanceof Error &&
-    "code" in error &&
-    ((error as { code?: string }).code === "ERR_MODULE_NOT_FOUND" ||
-      (error as { code?: string }).code === "ERR_PACKAGE_PATH_NOT_EXPORTED") &&
-    /openclaw(?:\/plugin-sdk\/(?:agent-media-payload|media-runtime))?/i.test(error.message)
   );
 }
 
@@ -248,15 +215,29 @@ function isOpenClawAgentMediaRuntime(value: unknown): value is OpenClawAgentMedi
   );
 }
 
-async function loadOpenClawOutboundRuntime(): Promise<OpenClawOutboundRuntime | null> {
-  outboundRuntimePromise ??= import("openclaw/plugin-sdk/outbound-runtime")
-    .then((mod) => (isOpenClawOutboundRuntime(mod) ? mod : null))
-    .catch((error) => {
-      if (isMissingOpenClawOutboundRuntime(error)) {
-        return null;
+async function importOpenClawOutboundRuntime(): Promise<OpenClawOutboundRuntime | null> {
+  // OpenClaw 2026.8.1 removed `outbound-runtime`; hosts older than `channel-outbound` only ship it.
+  const loaders = [
+    () => import("openclaw/plugin-sdk/channel-outbound"),
+    () => import("openclaw/plugin-sdk/outbound-runtime"),
+  ];
+  for (const load of loaders) {
+    try {
+      const mod: unknown = await load();
+      if (isOpenClawOutboundRuntime(mod)) {
+        return mod;
       }
-      throw error;
-    });
+    } catch (error) {
+      if (!isMissingOpenClawSdkModule(error)) {
+        throw error;
+      }
+    }
+  }
+  return null;
+}
+
+async function loadOpenClawOutboundRuntime(): Promise<OpenClawOutboundRuntime | null> {
+  outboundRuntimePromise ??= importOpenClawOutboundRuntime();
   return outboundRuntimePromise;
 }
 
@@ -264,7 +245,7 @@ async function loadOpenClawReplyPayloadRuntime(): Promise<OpenClawReplyPayloadRu
   replyPayloadRuntimePromise ??= import("openclaw/plugin-sdk/reply-payload")
     .then((mod) => (isOpenClawReplyPayloadRuntime(mod) ? mod : null))
     .catch((error) => {
-      if (isMissingOpenClawReplyPayloadRuntime(error)) {
+      if (isMissingOpenClawSdkModule(error)) {
         return null;
       }
       throw error;
@@ -276,7 +257,7 @@ async function loadOpenClawAgentMediaRuntime(): Promise<OpenClawAgentMediaRuntim
   agentMediaRuntimePromise ??= import("openclaw/plugin-sdk/agent-media-payload")
     .then((mod) => (isOpenClawAgentMediaRuntime(mod) ? mod : null))
     .catch((error) => {
-      if (isMissingOpenClawAgentMediaRuntime(error)) {
+      if (isMissingOpenClawSdkModule(error)) {
         return null;
       }
       throw error;

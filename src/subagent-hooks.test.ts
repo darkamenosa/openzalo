@@ -14,7 +14,7 @@ const tempStateDirs = new Set<string>();
 
 type HookHandler = (event: Record<string, unknown>, ctx?: unknown) => unknown;
 
-function registerHandlers(config: Record<string, unknown> = {}) {
+function registerHandlers(config: Record<string, unknown> = {}, hostVersion?: string) {
   const handlers = new Map<string, HookHandler>();
   const stateDir = fs.mkdtempSync(path.join(os.tmpdir(), "openzalo-subagent-hooks-"));
   tempStateDirs.add(stateDir);
@@ -24,6 +24,7 @@ function registerHandlers(config: Record<string, unknown> = {}) {
       handlers.set(hookName, handler);
     },
     runtime: {
+      version: hostVersion,
       state: {
         resolveStateDir: () => stateDir,
       },
@@ -56,11 +57,21 @@ test.afterEach(() => {
   tempStateDirs.clear();
 });
 
-test("registerOpenzaloSubagentHooks wires expected lifecycle handlers", () => {
-  const handlers = registerHandlers();
-  assert.equal(handlers.has("subagent_spawning"), true);
-  assert.equal(handlers.has("subagent_delivery_target"), true);
-  assert.equal(handlers.has("subagent_ended"), true);
+test("registerOpenzaloSubagentHooks wires lifecycle handlers only on hosts before OpenClaw 2026.8.1", () => {
+  const legacyHooks = ["subagent_delivery_target", "subagent_ended", "subagent_spawning"];
+  const cases: Array<[string | undefined, string[]]> = [
+    [undefined, legacyHooks],
+    ["2026.5.28", legacyHooks],
+    ["2026.7.35", legacyHooks],
+    ["2026.8.1-beta.2", legacyHooks],
+    ["2026.8.1", []],
+    ["2026.8.1-1", []],
+    ["2026.10.1", []],
+  ];
+  for (const [hostVersion, expected] of cases) {
+    const handlers = registerHandlers({}, hostVersion);
+    assert.deepEqual([...handlers.keys()].sort(), expected, `host ${hostVersion ?? "unknown"}`);
+  }
 });
 
 test("subagent_spawning binds OpenZalo target session", async () => {

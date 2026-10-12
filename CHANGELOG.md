@@ -1,5 +1,17 @@
 # Changelog
 
+## 2026.10.12
+
+### Fixed
+
+- Fixed OpenClaw 2026.8.1+ (OpenClaw 2.0) gateways exiting on the first inbound OpenZalo message: debounced flushes now return the host's `createFlush` handle instead of a bare promise, while older hosts keep awaiting the promise.
+- Fixed OpenZalo replies failing to send on OpenClaw 2026.8.1+: payload planning now loads `openclaw/plugin-sdk/channel-outbound` (falling back to `outbound-runtime` on older hosts), and SDK subpaths a host no longer exports are treated as missing instead of aborting delivery.
+- Replaced type imports from the removed `openclaw/plugin-sdk` root with the `core`, `channel-contract`, and `runtime-env` subpaths.
+
+### Changed
+
+- Registered the OpenZalo thread-binding hooks (`subagent_spawning`, `subagent_delivery_target`, `subagent_ended`) only on OpenClaw hosts older than 2026.8.1. OpenClaw 2026.8.1 removed `subagent_spawning` and only binds subagents on channels that open a separate thread, so `sessions_spawn` with `thread: true` is unavailable on OpenZalo there; use the default `mode="run"`. Older hosts keep the existing behavior and `channels.openzalo.threadBindings` settings.
+
 ## 2026.5.5
 
 ### Added

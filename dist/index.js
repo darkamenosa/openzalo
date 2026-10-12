@@ -3041,6 +3041,16 @@ function doesOpenzaloCommandTargetDifferentBot(params) {
   });
 }
 
+// src/openclaw-sdk-import.ts
+var MISSING_MODULE_CODES = /* @__PURE__ */ new Set(["ERR_MODULE_NOT_FOUND", "ERR_PACKAGE_PATH_NOT_EXPORTED"]);
+function isMissingOpenClawSdkModule(error) {
+  if (!(error instanceof Error)) {
+    return false;
+  }
+  const code = error.code;
+  return typeof code === "string" && MISSING_MODULE_CODES.has(code) && /openclaw/i.test(error.message);
+}
+
 // src/runtime.ts
 var runtime = null;
 function setOpenzaloRuntime(next) {
@@ -3086,9 +3096,6 @@ var AUDIO_EXTENSIONS = /* @__PURE__ */ new Set([
   ".opus",
   ".wav"
 ]);
-function isMissingOutboundMediaSdk(error) {
-  return typeof error === "object" && error !== null && "code" in error && error.code === "ERR_MODULE_NOT_FOUND" && error instanceof Error && /openclaw(?:\/plugin-sdk\/outbound-media)?/i.test(error.message);
-}
 function expandHomePath2(input) {
   const trimmed = input.trim();
   if (!trimmed) {
@@ -3165,7 +3172,7 @@ async function loadOutboundMediaFromUrlCompat(mediaUrl, options = {}) {
       mediaReadFile: options.mediaReadFile
     });
   } catch (error) {
-    if (!isMissingOutboundMediaSdk(error)) {
+    if (!isMissingOpenClawSdkModule(error)) {
       throw error;
     }
   }
@@ -4372,17 +4379,8 @@ function createOpenzaloReplyTraceLogger(params) {
 var outboundRuntimePromise;
 var replyPayloadRuntimePromise;
 var agentMediaRuntimePromise;
-function isMissingOpenClawOutboundRuntime(error) {
-  return typeof error === "object" && error !== null && "code" in error && error.code === "ERR_MODULE_NOT_FOUND" && error instanceof Error && /openclaw(?:\/plugin-sdk\/outbound-runtime)?/i.test(error.message);
-}
 function isOpenClawOutboundRuntime(value) {
   return typeof value === "object" && value !== null && typeof value.createOutboundPayloadPlan === "function" && typeof value.projectOutboundPayloadPlanForDelivery === "function";
-}
-function isMissingOpenClawReplyPayloadRuntime(error) {
-  return typeof error === "object" && error !== null && "code" in error && error.code === "ERR_MODULE_NOT_FOUND" && error instanceof Error && /openclaw(?:\/plugin-sdk\/reply-payload)?/i.test(error.message);
-}
-function isMissingOpenClawAgentMediaRuntime(error) {
-  return typeof error === "object" && error !== null && error instanceof Error && "code" in error && (error.code === "ERR_MODULE_NOT_FOUND" || error.code === "ERR_PACKAGE_PATH_NOT_EXPORTED") && /openclaw(?:\/plugin-sdk\/(?:agent-media-payload|media-runtime))?/i.test(error.message);
 }
 function isOpenClawReplyPayloadRuntime(value) {
   return typeof value === "object" && value !== null && typeof value.resolvePayloadMediaUrls === "function" && typeof value.sendPayloadMediaSequenceOrFallback === "function";
@@ -4390,18 +4388,32 @@ function isOpenClawReplyPayloadRuntime(value) {
 function isOpenClawAgentMediaRuntime(value) {
   return typeof value === "object" && value !== null && typeof value.getAgentScopedMediaLocalRoots === "function";
 }
-async function loadOpenClawOutboundRuntime() {
-  outboundRuntimePromise ??= import("openclaw/plugin-sdk/outbound-runtime").then((mod) => isOpenClawOutboundRuntime(mod) ? mod : null).catch((error) => {
-    if (isMissingOpenClawOutboundRuntime(error)) {
-      return null;
+async function importOpenClawOutboundRuntime() {
+  const loaders = [
+    () => import("openclaw/plugin-sdk/channel-outbound"),
+    () => import("openclaw/plugin-sdk/outbound-runtime")
+  ];
+  for (const load of loaders) {
+    try {
+      const mod = await load();
+      if (isOpenClawOutboundRuntime(mod)) {
+        return mod;
+      }
+    } catch (error) {
+      if (!isMissingOpenClawSdkModule(error)) {
+        throw error;
+      }
     }
-    throw error;
-  });
+  }
+  return null;
+}
+async function loadOpenClawOutboundRuntime() {
+  outboundRuntimePromise ??= importOpenClawOutboundRuntime();
   return outboundRuntimePromise;
 }
 async function loadOpenClawReplyPayloadRuntime() {
   replyPayloadRuntimePromise ??= import("openclaw/plugin-sdk/reply-payload").then((mod) => isOpenClawReplyPayloadRuntime(mod) ? mod : null).catch((error) => {
-    if (isMissingOpenClawReplyPayloadRuntime(error)) {
+    if (isMissingOpenClawSdkModule(error)) {
       return null;
     }
     throw error;
@@ -4410,7 +4422,7 @@ async function loadOpenClawReplyPayloadRuntime() {
 }
 async function loadOpenClawAgentMediaRuntime() {
   agentMediaRuntimePromise ??= import("openclaw/plugin-sdk/agent-media-payload").then((mod) => isOpenClawAgentMediaRuntime(mod) ? mod : null).catch((error) => {
-    if (isMissingOpenClawAgentMediaRuntime(error)) {
+    if (isMissingOpenClawSdkModule(error)) {
       return null;
     }
     throw error;
@@ -5306,6 +5318,14 @@ async function handleOpenzaloInbound(params) {
   }
 }
 
+// src/inbound-debounce-flush.ts
+function startOpenzaloInboundDebounceFlush(createFlush, dispatch) {
+  if (typeof createFlush === "function") {
+    return createFlush({ dispatch });
+  }
+  return dispatch();
+}
+
 // src/listen-args.ts
 var OPENZCA_LISTEN_ARGS = ["listen", "--raw", "--supervised"];
 
@@ -5911,7 +5931,7 @@ async function monitorOpenzaloProvider(options) {
       message: entry.message
     }),
     shouldDebounce: () => true,
-    onFlush: async (entries) => {
+    onFlush: (entries, createFlush) => startOpenzaloInboundDebounceFlush(createFlush, async () => {
       if (entries.length === 0) {
         return;
       }
@@ -5942,7 +5962,7 @@ async function monitorOpenzaloProvider(options) {
         botUserId: selfId,
         statusSink
       });
-    },
+    }),
     onError: (error) => {
       runtime2.error?.(`[${account.accountId}] openzalo debounce flush failed: ${String(error)}`);
     }
@@ -7876,6 +7896,7 @@ import fsp2 from "node:fs/promises";
 import path9 from "node:path";
 var DEFAULT_THREAD_BINDING_TTL_HOURS = 24;
 var BINDINGS_STORE_VERSION = 1;
+var SUBAGENT_SPAWNING_REMOVED_IN = [2026, 8, 1];
 var STORE_LOCK_OPTIONS = {
   retries: {
     retries: 8,
@@ -8017,7 +8038,24 @@ async function persistBindingsToDisk(api, storePath) {
     logger.warn(`openzalo subagent bindings persist failed: ${summarizeError3(err)}`);
   }
 }
+function hostSupportsSubagentSpawningHook(hostVersion) {
+  const match = typeof hostVersion === "string" ? /^(\d+)\.(\d+)\.(\d+)(?:-([0-9A-Za-z.-]+))?/.exec(hostVersion.trim()) : null;
+  if (!match) {
+    return true;
+  }
+  const parts = match.slice(1, 4).map(Number);
+  for (let index = 0; index < SUBAGENT_SPAWNING_REMOVED_IN.length; index += 1) {
+    if (parts[index] !== SUBAGENT_SPAWNING_REMOVED_IN[index]) {
+      return parts[index] < SUBAGENT_SPAWNING_REMOVED_IN[index];
+    }
+  }
+  const prerelease = match[4];
+  return prerelease !== void 0 && !/^\d+$/.test(prerelease);
+}
 function registerOpenzaloSubagentHooks(api) {
+  if (!hostSupportsSubagentSpawningHook(api.runtime.version)) {
+    return;
+  }
   const storePath = resolveBindingsStorePath(api);
   loadBindingsFromDiskSync(api, storePath);
   let persistQueue = Promise.resolve();

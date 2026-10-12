@@ -32,7 +32,7 @@ Recommended setup:
 
 ## Prerequisites
 
-- OpenClaw Gateway is installed and running.
+- OpenClaw Gateway is installed and running. Recent OpenClaw releases refuse to run on older Node versions (OpenClaw 2026.9.9 and newer need Node `>=24.16.0 <25` or `>=26.1.0`); check the `engines` field of the release you install.
 - `openzca` is installed and available in `PATH` (or configure `channels.openzalo.zcaBinary`).
 - For local voice files that must play reliably on mobile clients, configure `OPENZCA_VOICE_PUBLISH_CMD` on the gateway host and make sure `ffmpeg` is installed there too.
 - If you want OpenZalo ACP-local sessions via `/acp`, install `acpx` too.
@@ -84,6 +84,8 @@ Or from this plugin directory:
 ```bash
 openclaw plugins install .
 ```
+
+OpenClaw 2026.8.1 and newer ask you to confirm npm and local-path install sources (they are outside ClawHub review) and to approve plugin capabilities. Non-interactive installs from those sources must pass both flags, for example `openclaw plugins install @tuyenhx/openzalo --force --accept-capabilities`; `clawhub:` installs skip the source confirmation, and non-interactive `plugins update` and `plugins enable` need `--accept-capabilities` but not `--force`.
 
 Restart Gateway after installation.
 
@@ -249,6 +251,7 @@ Behavior:
       ],
       sendTypingIndicators: true,
 
+      // Only used on OpenClaw older than 2026.8.1 (see Notes).
       threadBindings: {
         enabled: true,
         spawnSubagentSessions: true,
@@ -326,7 +329,7 @@ Use `group:` for explicit group sends.
 - Group messages require mention by default (`requireMention: true`) unless overridden.
 - Authorized slash/bang control commands can still be processed in groups when access policy allows.
 - Pairing mode sends approval code for unknown DM senders.
-- Subagent session binding controls use `channels.openzalo.threadBindings.*` (or per-account overrides).
+- Thread-bound subagent spawns (`sessions_spawn` with `thread: true`) work only on OpenClaw older than 2026.8.1, controlled by `channels.openzalo.threadBindings.*` (or per-account overrides). OpenClaw 2026.8.1 and newer only bind subagents on channels that open a separate thread, so OpenZalo skips its thread-binding hooks there; use the default `mode="run"`, which announces the result back to the requesting chat.
 - Local media is restricted to allowed roots for safety.
 - OpenZalo checks `mediaLocalRoots` before calling `openzca` for local media. That still applies even when `openzca` later publishes local voice files through `OPENZCA_VOICE_PUBLISH_CMD`.
 - Public voice URLs are fine: if the upstream caller already provides a public audio URL, OpenZalo can pass it through to `openzca msg voice --url ...` without needing local media roots.

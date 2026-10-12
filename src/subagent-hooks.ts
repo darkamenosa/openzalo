@@ -15,6 +15,9 @@ import type { CoreConfig } from "./types.js";
 
 const DEFAULT_THREAD_BINDING_TTL_HOURS = 24;
 const BINDINGS_STORE_VERSION = 1;
+// OpenClaw 2026.8.1 removed `subagent_spawning` and only binds subagents on channels that open
+// a separate thread, so thread-bound spawns cannot work on OpenZalo from that release onward.
+const SUBAGENT_SPAWNING_REMOVED_IN = [2026, 8, 1] as const;
 
 type FileLockOptions = {
   retries: {
@@ -196,7 +199,30 @@ async function persistBindingsToDisk(api: OpenClawPluginApi, storePath: string):
   }
 }
 
+function hostSupportsSubagentSpawningHook(hostVersion: unknown): boolean {
+  const match =
+    typeof hostVersion === "string"
+      ? /^(\d+)\.(\d+)\.(\d+)(?:-([0-9A-Za-z.-]+))?/.exec(hostVersion.trim())
+      : null;
+  if (!match) {
+    return true;
+  }
+  const parts = match.slice(1, 4).map(Number);
+  for (let index = 0; index < SUBAGENT_SPAWNING_REMOVED_IN.length; index += 1) {
+    if (parts[index] !== SUBAGENT_SPAWNING_REMOVED_IN[index]) {
+      return parts[index] < SUBAGENT_SPAWNING_REMOVED_IN[index];
+    }
+  }
+  // Like OpenClaw's own ordering, betas sort before their release (2026.8.1-beta.1 and -beta.2
+  // still fire the hook) while numeric suffixes such as `-1` are correction releases after it.
+  const prerelease = match[4];
+  return prerelease !== undefined && !/^\d+$/.test(prerelease);
+}
+
 export function registerOpenzaloSubagentHooks(api: OpenClawPluginApi) {
+  if (!hostSupportsSubagentSpawningHook(api.runtime.version)) {
+    return;
+  }
   const storePath = resolveBindingsStorePath(api);
   loadBindingsFromDiskSync(api, storePath);
   let persistQueue: Promise<void> = Promise.resolve();

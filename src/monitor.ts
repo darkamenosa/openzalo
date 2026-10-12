@@ -1,5 +1,6 @@
 import type { RuntimeEnv } from "../api.js";
 import { handleOpenzaloInbound } from "./inbound.js";
+import { startOpenzaloInboundDebounceFlush } from "./inbound-debounce-flush.js";
 import { OPENZCA_LISTEN_ARGS } from "./listen-args.js";
 import { getOpenzaloRuntime } from "./runtime.js";
 import { runOpenzcaCommand, runOpenzcaStreaming } from "./openzca.js";
@@ -349,45 +350,46 @@ export async function monitorOpenzaloProvider(options: OpenzaloMonitorOptions): 
         message: entry.message,
       }),
     shouldDebounce: () => true,
-    onFlush: async (entries) => {
-      if (entries.length === 0) {
-        return;
-      }
-      if (abortSignal.aborted) {
-        return;
-      }
-      const message =
-        entries.length === 1 ? entries[0].message : combineDebouncedInbound(entries);
+    onFlush: (entries, createFlush) =>
+      startOpenzaloInboundDebounceFlush(createFlush, async () => {
+        if (entries.length === 0) {
+          return;
+        }
+        if (abortSignal.aborted) {
+          return;
+        }
+        const message =
+          entries.length === 1 ? entries[0].message : combineDebouncedInbound(entries);
 
-      if (entries.length > 1 && core.logging.shouldLogVerbose()) {
-        runtime.log?.(
-          `[${account.accountId}] openzalo coalesced ${entries.length} inbound events ` +
-            `thread=${message.threadId} sender=${message.senderId} ` +
-            `textLen=${message.text.length} media=${message.mediaPaths.length + message.mediaUrls.length}`,
-        );
-      }
+        if (entries.length > 1 && core.logging.shouldLogVerbose()) {
+          runtime.log?.(
+            `[${account.accountId}] openzalo coalesced ${entries.length} inbound events ` +
+              `thread=${message.threadId} sender=${message.senderId} ` +
+              `textLen=${message.text.length} media=${message.mediaPaths.length + message.mediaUrls.length}`,
+          );
+        }
 
-      core.channel.activity.record({
-        channel: "openzalo",
-        accountId: account.accountId,
-        direction: "inbound",
-        at: message.timestamp,
-      });
+        core.channel.activity.record({
+          channel: "openzalo",
+          accountId: account.accountId,
+          direction: "inbound",
+          at: message.timestamp,
+        });
 
-      statusSink?.({ lastInboundAt: message.timestamp });
+        statusSink?.({ lastInboundAt: message.timestamp });
 
-      if (abortSignal.aborted) {
-        return;
-      }
-      await handleOpenzaloInbound({
-        message,
-        account,
-        cfg,
-        runtime,
-        botUserId: selfId,
-        statusSink,
-      });
-    },
+        if (abortSignal.aborted) {
+          return;
+        }
+        await handleOpenzaloInbound({
+          message,
+          account,
+          cfg,
+          runtime,
+          botUserId: selfId,
+          statusSink,
+        });
+      }),
     onError: (error) => {
       runtime.error?.(`[${account.accountId}] openzalo debounce flush failed: ${String(error)}`);
     },

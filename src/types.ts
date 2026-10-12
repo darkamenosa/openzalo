@@ -30,6 +30,7 @@ export type OpenzaloActionConfig = {
   groupMembers?: boolean;
 };
 
+/** Only applies on OpenClaw hosts older than 2026.8.1, which still fire `subagent_spawning`. */
 export type OpenzaloThreadBindingsConfig = {
   enabled?: boolean;
   spawnSubagentSessions?: boolean;
